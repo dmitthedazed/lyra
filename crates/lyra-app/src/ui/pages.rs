@@ -53,7 +53,7 @@ pub fn page(s: &Lyra, avail_w: f32, lead: f32, sidebar_docked: bool, panel_w: f3
         Page::Artist(id) => return keyed(s, artist::page(s, id, lead, pad, w, t)),
         Page::Settings => super::settings::page(s, w, t),
     };
-    keyed(s, scroller(body, lead, pad, trail))
+    keyed(s, scroller(s, body, lead, pad, trail))
 }
 
 fn keyed(s: &Lyra, e: El) -> El {
@@ -65,7 +65,7 @@ fn keyed(s: &Lyra, e: El) -> El {
         .child(e)
 }
 
-fn scroller(content: El, lead: f32, pad: f32, trail: f32) -> El {
+fn scroller(s: &Lyra, content: El, lead: f32, pad: f32, trail: f32) -> El {
     col()
         .key("scroll")
         .w_full()
@@ -74,6 +74,7 @@ fn scroller(content: El, lead: f32, pad: f32, trail: f32) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .chain_scroll_offset(super::caption::follow_scroll(s))
         .child(
             col()
                 .key("scroll-body")
@@ -1090,6 +1091,7 @@ fn track_scroller(
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .chain_scroll_offset(super::caption::follow_scroll(s))
         .child(
             col()
                 .key("scroll-wrap")
@@ -1291,8 +1293,8 @@ fn album_page(s: &Lyra, id: &str, lead: f32, pad: f32, trail: f32, w: f32, t: Th
                 t,
             )
         }
-        Some(Load::Failed(e)) => scroller(failed("album-failed", e, t), lead, pad, trail),
-        _ => scroller(hero_loading(s, w, t), lead, pad, trail),
+        Some(Load::Failed(e)) => scroller(s, failed("album-failed", e, t), lead, pad, trail),
+        _ => scroller(s, hero_loading(s, w, t), lead, pad, trail),
     }
 }
 
@@ -1355,8 +1357,8 @@ fn playlist_page(s: &Lyra, id: &str, lead: f32, pad: f32, trail: f32, w: f32, t:
                 t,
             )
         }
-        Some(Load::Failed(e)) => scroller(failed("playlist-failed", e, t), lead, pad, trail),
-        _ => scroller(hero_loading(s, w, t), lead, pad, trail),
+        Some(Load::Failed(e)) => scroller(s, failed("playlist-failed", e, t), lead, pad, trail),
+        _ => scroller(s, hero_loading(s, w, t), lead, pad, trail),
     }
 }
 

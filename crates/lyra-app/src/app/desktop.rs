@@ -225,3 +225,85 @@ impl Lyra {
         self.notifier.send(&self.be, notice_for(track));
     }
 }
+
+// ── Window frame ────────────────────────────────────────────────────────────
+
+/// `RUNE_LINUX_FRAME` as Rune reads it: `0` keeps the desktop's titlebar, `1` draws Rune's frame,
+/// anything else leaves the choice to the app.
+fn forced_frame(value: Option<&str>) -> Option<bool> {
+    match value {
+        Some("0") => Some(false),
+        Some("1") => Some(true),
+        _ => None,
+    }
+}
+
+fn has_desktop(desktop: Option<&str>, name: &str) -> bool {
+    desktop.is_some_and(|d| {
+        d.split(':')
+            .any(|entry| entry.trim().eq_ignore_ascii_case(name))
+    })
+}
+
+fn env_frame() -> Option<String> {
+    std::env::var("RUNE_LINUX_FRAME").ok()
+}
+
+fn env_desktop() -> Option<String> {
+    std::env::var("XDG_CURRENT_DESKTOP").ok()
+}
+
+/// Whether the system titlebar setting can do anything in this session: the desktop draws
+/// titlebars itself (X11, or a Wayland compositor with server-side decorations such as KDE
+/// Plasma) and `RUNE_LINUX_FRAME` does not already decide the frame. GNOME on Wayland draws
+/// none, so Lyra always draws its own window buttons there.
+pub fn titlebar_choice_available() -> bool {
+    titlebar_choice_for(
+        env_frame().as_deref(),
+        std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty()),
+        env_desktop().as_deref(),
+    )
+}
+
+fn titlebar_choice_for(forced: Option<&str>, wayland: bool, desktop: Option<&str>) -> bool {
+    forced_frame(forced).is_none() && !(wayland && has_desktop(desktop, "gnome"))
+}
+
+/// Whether Lyra draws KDE Breeze window buttons in its top bar in place of Rune's round ones:
+/// on KDE Plasma, when Lyra draws its own frame (Settings, or `RUNE_LINUX_FRAME=1`).
+pub fn breeze_caption(system_titlebar: bool) -> bool {
+    breeze_caption_for(
+        env_frame().as_deref(),
+        env_desktop().as_deref(),
+        system_titlebar,
+    )
+}
+
+fn breeze_caption_for(forced: Option<&str>, desktop: Option<&str>, system_titlebar: bool) -> bool {
+    has_desktop(desktop, "kde") && forced_frame(forced).unwrap_or(!system_titlebar)
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::{breeze_caption_for, titlebar_choice_for};
+
+    #[test]
+    fn titlebar_choice_follows_the_desktop() {
+        assert!(titlebar_choice_for(None, true, Some("KDE")));
+        assert!(titlebar_choice_for(None, false, Some("ubuntu:GNOME")));
+        assert!(!titlebar_choice_for(None, true, Some("ubuntu:GNOME")));
+        assert!(!titlebar_choice_for(Some("0"), true, Some("KDE")));
+        assert!(!titlebar_choice_for(Some("1"), false, None));
+        assert!(titlebar_choice_for(Some("yes"), true, None));
+    }
+
+    #[test]
+    fn breeze_buttons_only_on_kde_with_lyras_frame() {
+        assert!(breeze_caption_for(None, Some("KDE"), false));
+        assert!(!breeze_caption_for(None, Some("KDE"), true));
+        assert!(breeze_caption_for(Some("1"), Some("KDE"), true));
+        assert!(!breeze_caption_for(Some("0"), Some("KDE"), false));
+        assert!(!breeze_caption_for(None, Some("ubuntu:GNOME"), false));
+        assert!(!breeze_caption_for(None, None, false));
+    }
+}

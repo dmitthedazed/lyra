@@ -260,7 +260,7 @@ fn appearance_card(s: &Lyra, t: Theme) -> El {
 }
 
 fn desktop_card(s: &Lyra, t: Theme) -> El {
-    kit::surface_card("desktop", t)
+    let card = kit::surface_card("desktop", t)
         .child(card_head(
             "Desktop & MiniPlayer",
             "Track notifications and compact floating playback.",
@@ -285,6 +285,26 @@ fn desktop_card(s: &Lyra, t: Theme) -> El {
             s.mini.on_top,
             t,
             |s| s.toggle_mini_on_top(),
+        ));
+    if !s.titlebar_choice {
+        return card;
+    }
+    let subtitle = if s.system_titlebar == s.system_titlebar_at_launch {
+        "Show your desktop's titlebar above Lyra instead of the window buttons in Lyra's top bar."
+    } else {
+        "Restart Lyra to apply this change."
+    };
+    card.child(el().w_full().h(t.hair).fill(t.sep_subtle))
+        .child(toggle_row(
+            "system-titlebar-switch",
+            "Use system titlebar",
+            subtitle,
+            s.system_titlebar,
+            t,
+            |s| {
+                s.system_titlebar = !s.system_titlebar;
+                s.save_soon();
+            },
         ))
 }
 

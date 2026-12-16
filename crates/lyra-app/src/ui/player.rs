@@ -610,7 +610,9 @@ pub(super) fn volume_slider(
 // ── Inspector (Lyrics / Playing next) ────────────────────────────────────────
 
 /// A floating glass inspector on the right, above the player capsule.
-pub fn inspector(s: &Lyra, w: f32, t: Theme) -> El {
+/// `top` is the panel's top edge: `INSET`, or below the top bar when the window's own buttons
+/// sit in the top-right corner.
+pub fn inspector(s: &Lyra, w: f32, top: f32, t: Theme) -> El {
     let (title, body) = match s.panel {
         Panel::Lyrics => (
             "Lyrics",
@@ -620,7 +622,7 @@ pub fn inspector(s: &Lyra, w: f32, t: Theme) -> El {
     };
     glass(
         el().key(format!("inspector-{title}"))
-            .pin(None, Some(INSET), Some(INSET), Some(BAR_H + INSET * 2.0))
+            .pin(None, Some(top), Some(INSET), Some(BAR_H + INSET * 2.0))
             .w(w)
             .clip_rounded(PANEL_R)
             .transition(Transition::offset(28.0, 0.0).combined(Transition::opacity()))

@@ -6,6 +6,7 @@
 pub mod add_playlist;
 mod artist;
 mod browse;
+pub mod caption;
 mod downloads;
 mod first_run;
 mod info;
@@ -111,7 +112,38 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
     let (w, h) = cx.window_size();
     let insets = cx.chrome_insets();
     let chrome_lead = insets.leading.max(cx.titlebar_inset());
-    let chrome_trail = insets.trailing;
+    // Breeze buttons stand in for Rune's (`Titlebar::controls(false)` zeroes its insets).
+    let breeze = s.breeze_caption && !s.mini.active && !cx.is_full_screen();
+    let maximized = cx.is_maximized();
+    let caption = |place: caption::Place| {
+        breeze.then(|| {
+            let t = if place == caption::Place::NowPlaying {
+                // Full-screen Now Playing's chrome is always the dark glass (`fs_top_bar`).
+                let mut g = Theme::resolve(true, 1.0);
+                g.hair = t.hair;
+                g.glass.solid = t.glass.solid;
+                g
+            } else {
+                t
+            };
+            caption::buttons(s, place, maximized, t)
+        })
+    };
+    let chrome_trail = if breeze {
+        insets
+            .trailing
+            .max(caption::width(caption::Place::NowPlaying))
+    } else {
+        insets.trailing
+    };
+    // With the window's buttons in the top-right corner, the lyrics/queue panel starts below
+    // the top bar instead of reaching the corner: as far below the buttons as they sit below
+    // the window's top.
+    let inspector_top = if breeze || insets.trailing > 0.0 {
+        TOP
+    } else {
+        INSET
+    };
 
     let mut root = el()
         .key("root")
@@ -127,28 +159,32 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
         }
         return with_toast(root, s, t);
     }
-    cx.set_titlebar(rune::Titlebar::new(TOP));
+    cx.set_titlebar(rune::Titlebar::new(TOP).controls(!s.breeze_caption));
     if first_run::shows(s) {
-        return root.child(first_run::view(s, t)).child(
+        let root = root.child(first_run::view(s, t)).child(
             el().key("drag")
                 .pin(Some(0.0), Some(0.0), Some(0.0), None)
                 .h(TOP)
                 .window_drag(),
         );
+        return with_caption(root, caption(caption::Place::TopBar));
     }
     if s.fullscreen {
-        return with_toast(
-            root.child(player::fullscreen(
+        return with_caption(
+            with_toast(
+                root.child(player::fullscreen(
+                    s,
+                    w,
+                    h,
+                    chrome_lead,
+                    chrome_trail,
+                    cx.is_reduced_motion(),
+                    t,
+                )),
                 s,
-                w,
-                h,
-                chrome_lead,
-                chrome_trail,
-                cx.is_reduced_motion(),
                 t,
-            )),
-            s,
-            t,
+            ),
+            caption(caption::Place::NowPlaying),
         );
     }
     let sh = shell_layout(w, s.sidebar_open, s.sidebar_overlay);
@@ -225,7 +261,7 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
         ));
     if s.panel != Panel::None && !(sh.overlay_mode && sh.sidebar_visible) {
         let insp_w = inspector_width(w, sh.sidebar_docked);
-        root = root.child(player::inspector(s, insp_w, t));
+        root = root.child(player::inspector(s, insp_w, inspector_top, t));
     }
     // At the root so the sidebar's clip doesn't cut the menu off.
     if s.sidebar_open
@@ -251,7 +287,15 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
     if let Some(editor) = &s.new_playlist {
         root = root.child(new_playlist::sheet(s, editor, t));
     }
-    with_toast(root, s, t)
+    with_caption(with_toast(root, s, t), caption(caption::Place::TopBar))
+}
+
+/// Breeze window buttons over everything else, as Rune draws its own caption buttons.
+fn with_caption(root: El, caption: Option<El>) -> El {
+    match caption {
+        Some(buttons) => root.child(buttons),
+        None => root,
+    }
 }
 
 fn with_toast(root: El, s: &Lyra, t: Theme) -> El {

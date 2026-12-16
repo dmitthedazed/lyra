@@ -7,6 +7,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- On KDE Plasma, Sway, Hyprland, niri and X11, the minimize, maximize and close buttons sit in Lyra's top bar, as they already do on GNOME, instead of a separate system titlebar above the window. On KDE Plasma they are drawn like Breeze's window buttons, and a glass capsule fades in behind them as a page scrolls under the top bar; elsewhere they follow the desktop's button layout. The lyrics and queue panel now starts below the top bar so the buttons never cover its header. To keep the system titlebar, turn on Settings › Desktop & MiniPlayer › Use system titlebar and restart Lyra.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

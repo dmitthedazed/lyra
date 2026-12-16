@@ -42,6 +42,7 @@ mod station;
 mod updates;
 
 pub use account::{AccountUi, DrmUi, SettingsState};
+pub use desktop::breeze_caption;
 pub use playlists::{PlaylistDrag, PlaylistMenu, apply_track_order, is_favorite_songs};
 pub use prefs::{Appearance, Saved, load_saved};
 pub use sound::TrackInfoSheet;
@@ -336,6 +337,19 @@ pub struct Lyra {
     pub update: updates::UpdateState,
     /// Check GitHub for a newer Lyra at launch and twice a day.
     pub auto_update_check: bool,
+    /// Settings choice: the desktop's titlebar instead of Lyra's window buttons (next launch).
+    pub system_titlebar: bool,
+    /// `system_titlebar` as it was when this window opened (the frame can't change while open).
+    pub system_titlebar_at_launch: bool,
+    /// Whether this desktop can show its own titlebar, so the choice means anything.
+    pub titlebar_choice: bool,
+    /// Draw KDE Breeze window buttons in the top bar (KDE Plasma with Lyra's own frame).
+    pub breeze_caption: bool,
+    /// The Breeze window button under the pointer.
+    pub caption_hover: Option<crate::ui::caption::CaptionButton>,
+    /// How far the page has scrolled content up under the top bar, 0 to 1 over its first
+    /// points: the window buttons' backdrop follows it (`ui::caption`).
+    pub scroll_shade: rune::Live<f32>,
 }
 
 impl Lyra {
@@ -475,6 +489,12 @@ impl Lyra {
             },
             notifications: saved.notifications,
             auto_update_check: saved.check_updates,
+            system_titlebar: saved.system_titlebar,
+            system_titlebar_at_launch: saved.system_titlebar,
+            titlebar_choice: desktop::titlebar_choice_available(),
+            breeze_caption: desktop::breeze_caption(saved.system_titlebar),
+            caption_hover: None,
+            scroll_shade: rune::Live::new(0.0),
             saved,
             placement_dirty: false,
             window_handle: None,
