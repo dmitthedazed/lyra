@@ -110,12 +110,27 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
         cx.force_focus_rings();
     }
     let (w, h) = cx.window_size();
-    let insets = cx.chrome_insets();
+    let insets = frame_insets(s, cx);
     let chrome_lead = insets.leading.max(cx.titlebar_inset());
-    // Breeze buttons stand in for Rune's (`Titlebar::controls(false)` zeroes its insets).
-    let breeze = s.breeze_caption && !s.mini.active && !cx.is_full_screen();
+    // Rune drew its own frame for this window (`Titlebar::own_frame`, or a compositor that draws
+    // none), not the desktop's titlebar. On KDE Plasma, Breeze buttons stand in for Rune's
+    // (`Titlebar::controls(false)` zeroes its insets).
+    let own_frame = insets.height > 0.0;
+    let breeze_frame = s.frame_launch.kde && own_frame;
+    let breeze = breeze_frame && !s.mini.active && !cx.is_full_screen();
     let maximized = cx.is_maximized();
-    let caption = |place: caption::Place| {
+    let shown = caption::shown(cx.window_actions());
+    // Room the window's buttons take at the trailing edge of the top bar and of full-screen Now
+    // Playing's.
+    let (top_trail, chrome_trail) = if breeze {
+        (
+            caption::width(caption::Place::TopBar, shown.len()),
+            caption::width(caption::Place::NowPlaying, shown.len()),
+        )
+    } else {
+        (insets.trailing, insets.trailing)
+    };
+    let caption = |place: caption::Place, backdrop: bool| {
         breeze.then(|| {
             let t = if place == caption::Place::NowPlaying {
                 // Full-screen Now Playing's chrome is always the dark glass (`fs_top_bar`).
@@ -126,23 +141,8 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
             } else {
                 t
             };
-            caption::buttons(s, place, maximized, t)
+            caption::buttons(s, place, &shown, maximized, backdrop, t)
         })
-    };
-    let chrome_trail = if breeze {
-        insets
-            .trailing
-            .max(caption::width(caption::Place::NowPlaying))
-    } else {
-        insets.trailing
-    };
-    // With the window's buttons in the top-right corner, the lyrics/queue panel starts below
-    // the top bar instead of reaching the corner: as far below the buttons as they sit below
-    // the window's top.
-    let inspector_top = if breeze || insets.trailing > 0.0 {
-        TOP
-    } else {
-        INSET
     };
 
     let mut root = el()
@@ -159,7 +159,7 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
         }
         return with_toast(root, s, t);
     }
-    cx.set_titlebar(rune::Titlebar::new(TOP).controls(!s.breeze_caption));
+    cx.set_titlebar(rune::Titlebar::new(TOP).controls(!breeze_frame));
     if first_run::shows(s) {
         let root = root.child(first_run::view(s, t)).child(
             el().key("drag")
@@ -167,7 +167,7 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
                 .h(TOP)
                 .window_drag(),
         );
-        return with_caption(root, caption(caption::Place::TopBar));
+        return with_caption(root, caption(caption::Place::TopBar, false));
     }
     if s.fullscreen {
         return with_caption(
@@ -184,7 +184,7 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
                 s,
                 t,
             ),
-            caption(caption::Place::NowPlaying),
+            caption(caption::Place::NowPlaying, false),
         );
     }
     let sh = shell_layout(w, s.sidebar_open, s.sidebar_overlay);
@@ -206,6 +206,7 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
                     sh.lead,
                     sh.sidebar_docked,
                     panel_w,
+                    own_frame,
                     t,
                 )),
         )
@@ -259,10 +260,25 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
             w - sh.bar_lead - INSET * 2.0,
             t,
         ));
-    if s.panel != Panel::None && !(sh.overlay_mode && sh.sidebar_visible) {
+    let inspector_open = s.panel != Panel::None && !(sh.overlay_mode && sh.sidebar_visible);
+    if inspector_open {
         let insp_w = inspector_width(w, sh.sidebar_docked);
-        root = root.child(player::inspector(s, insp_w, inspector_top, t));
+        root = root.child(player::inspector(s, insp_w, top_trail, t));
     }
+    // The window buttons' glass, where they sit over the page rather than over the sidebar's or
+    // the inspector's glass. Rune draws its own buttons over the whole view.
+    let round_glass = |room: f32, leading: bool| {
+        let over_glass = if leading {
+            sh.sidebar_visible
+        } else {
+            inspector_open
+        };
+        (cfg!(target_os = "linux") && own_frame && !breeze && room > 0.0 && !over_glass)
+            .then(|| caption::round_backdrop(s, room, leading, t))
+    };
+    root = root
+        .children(round_glass(insets.leading, true))
+        .children(round_glass(insets.trailing, false));
     // At the root so the sidebar's clip doesn't cut the menu off.
     if s.sidebar_open
         && let Some(menu) = &s.playlist_menu
@@ -287,7 +303,21 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
     if let Some(editor) = &s.new_playlist {
         root = root.child(new_playlist::sheet(s, editor, t));
     }
-    with_caption(with_toast(root, s, t), caption(caption::Place::TopBar))
+    with_caption(
+        with_toast(root, s, t),
+        caption(caption::Place::TopBar, !inspector_open),
+    )
+}
+
+/// What the window's own controls take of the top bar, or what a headless scene previews
+/// (`Lyra::frame_preview`).
+fn frame_insets(s: &Lyra, cx: &Cx<Lyra>) -> rune::ChromeInsets {
+    let mut insets = cx.chrome_insets();
+    if let Some(trailing) = s.frame_preview {
+        insets.trailing = trailing;
+        insets.height = TOP;
+    }
+    insets
 }
 
 /// Breeze window buttons over everything else, as Rune draws its own caption buttons.

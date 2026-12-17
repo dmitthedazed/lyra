@@ -1,5 +1,5 @@
 //! KDE Plasma window buttons in Lyra's top bar, in place of Rune's round GNOME-style ones
-//! (`app::breeze_caption`).
+//! (`app::FrameLaunch::breeze`), and the glass capsule behind whichever window buttons show.
 //!
 //! They are drawn as Breeze draws them (`kdecoration/breezebutton.cpp`): bare symbols on its
 //! 18-point grid, a circle under the pointer filled with the text colour (light red for close)
@@ -26,12 +26,18 @@ const CIRCLE: f32 = 24.0;
 /// The symbol's box: Breeze's 18-point grid drawn at the size of Lyra's 15-point icons.
 const SYMBOL: f32 = 16.0;
 
-/// Breeze's buttons, in their default order on the titlebar's right.
+/// Breeze's buttons, in their default order on the titlebar's right. Rune reads KWin's button
+/// layout only for its own buttons, so a custom layout in `kwinrc` isn't followed here.
 const BUTTONS: [CaptionButton; 3] = [
     CaptionButton::Minimize,
     CaptionButton::Maximize,
     CaptionButton::Close,
 ];
+
+/// Rune's round caption buttons, as its frame draws them where Lyra keeps them (GNOME, or Lyra's
+/// frame on another desktop): a row of 34-point cells, each centred in the titlebar's height,
+/// this far from the window's edge.
+const ROUND_PAD: f32 = 7.0;
 
 /// `#da4453`, Breeze's negative text: the close button's red.
 const RED: u32 = 0xDA44_53FF;
@@ -115,20 +121,37 @@ breeze_symbol!(
     r#"stroke-linejoin="miter"><path d="M5 5L13 13M13 5L5 13"/>"#
 );
 
-/// Points the buttons take from the window's trailing edge at `place`, for `chrome_trail`.
-pub fn width(place: Place) -> f32 {
-    place.edge() + CELL * BUTTONS.len() as f32
+/// The Breeze buttons to show, in order: as Rune does with its own, minimize and maximize are
+/// left out when the window manager says the window can't do them. Close always shows.
+pub fn shown(actions: rune::WindowActions) -> Vec<CaptionButton> {
+    BUTTONS
+        .into_iter()
+        .filter(|b| match b {
+            CaptionButton::Minimize => actions.minimize != Some(false),
+            CaptionButton::Maximize => actions.maximize != Some(false),
+            CaptionButton::Close => true,
+        })
+        .collect()
 }
 
-/// The row of buttons pinned to the window's top-right corner, lined up for `place`. In the
-/// top bar, as the page scrolls content under it, a glass capsule fades in behind the buttons,
-/// the back/forward capsule's mirror image, so they stay legible over artwork.
-pub fn buttons(s: &Lyra, place: Place, maximized: bool, t: Theme) -> El {
-    let cells: Vec<El> = BUTTONS
-        .iter()
-        .map(|&b| button(s, b, maximized, t))
-        .collect();
-    let w = CELL * BUTTONS.len() as f32;
+/// Points `n` buttons take from the window's trailing edge at `place`, for `chrome_trail`.
+pub fn width(place: Place, n: usize) -> f32 {
+    place.edge() + CELL * n as f32
+}
+
+/// The row of `shown` buttons pinned to the window's top-right corner, lined up for `place`. In
+/// the top bar, with `backdrop`, a glass capsule fades in behind them as the page scrolls content
+/// under it, the back/forward capsule's mirror image, so they stay legible over artwork.
+pub fn buttons(
+    s: &Lyra,
+    place: Place,
+    shown: &[CaptionButton],
+    maximized: bool,
+    backdrop: bool,
+    t: Theme,
+) -> El {
+    let cells: Vec<El> = shown.iter().map(|&b| button(s, b, maximized, t)).collect();
+    let w = CELL * shown.len() as f32;
     let mut e = el()
         .key("breeze-caption")
         .pin(
@@ -138,25 +161,52 @@ pub fn buttons(s: &Lyra, place: Place, maximized: bool, t: Theme) -> El {
             None,
         )
         .size(w, H)
+        .role("group")
+        .label("Window controls")
         // Between the circles the bar still moves the window.
         .window_drag();
-    // The backdrop follows the scroll itself, so it fades in as content slides under it and out
-    // as the page returns to the top; the spring rounds off a wheel's jumps.
-    if place == Place::TopBar {
-        let backdrop = el()
-            .key("breeze-caption-backdrop")
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .a11y_hidden();
-        e = e.child(
-            glass(backdrop, H / 2.0, Tint::Button, t)
-                .live_opacity(s.scroll_shade.smooth_with(SHADE_MOTION)),
-        );
+    if place == Place::TopBar && backdrop {
+        e = e.child(scroll_glass(
+            s,
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)),
+            t,
+        ));
     }
     e.child(
         row()
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .children(cells),
     )
+}
+
+/// The glass capsule behind Rune's own round caption buttons, which take `room` points from the
+/// window's leading edge, or its trailing edge, of the top bar. Rune draws its buttons over the
+/// whole view, so the capsule goes under them wherever the view puts it.
+pub fn round_backdrop(s: &Lyra, room: f32, leading: bool, t: Theme) -> El {
+    let (left, right) = if leading {
+        (Some(ROUND_PAD), None)
+    } else {
+        (None, Some(ROUND_PAD))
+    };
+    scroll_glass(
+        s,
+        el().pin(left, Some(TOP / 2.0 - H / 2.0), right, None)
+            .size((room - ROUND_PAD).max(0.0), H),
+        t,
+    )
+}
+
+/// `e` as the capsule behind window buttons: the back/forward capsule's glass, faded in as the
+/// page scrolls content under the top bar and out as it returns to the top. The spring rounds
+/// off a wheel's jumps.
+fn scroll_glass(s: &Lyra, e: El, t: Theme) -> El {
+    glass(
+        e.key("caption-backdrop").a11y_hidden(),
+        H / 2.0,
+        Tint::Button,
+        t,
+    )
+    .live_opacity(s.scroll_shade.smooth_with(SHADE_MOTION))
 }
 
 /// The scroll over which the buttons' backdrop fades in, in points.

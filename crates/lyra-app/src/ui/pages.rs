@@ -39,7 +39,16 @@ fn column_box(avail_w: f32, pad: f32, panel_w: f32) -> (f32, f32) {
 /// Current page in the main column, crossfading gently on navigation.
 /// Pages fill the whole window and scroll under the floating glass; `lead` is the room the
 /// sidebar takes on the left. `panel_w` is the open inspector's width, or 0 when it is closed.
-pub fn page(s: &Lyra, avail_w: f32, lead: f32, sidebar_docked: bool, panel_w: f32, t: Theme) -> El {
+/// `own_frame`: Rune drew its own window frame (Settings offers the choice from it).
+pub fn page(
+    s: &Lyra,
+    avail_w: f32,
+    lead: f32,
+    sidebar_docked: bool,
+    panel_w: f32,
+    own_frame: bool,
+    t: Theme,
+) -> El {
     let pad = page_pad(avail_w);
     let (w, trail) = column_box(avail_w, pad, panel_w);
     let body = match &s.page {
@@ -52,7 +61,7 @@ pub fn page(s: &Lyra, avail_w: f32, lead: f32, sidebar_docked: bool, panel_w: f3
         Page::Album(id) => return keyed(s, album_page(s, id, lead, pad, trail, w, t)),
         Page::Playlist(id) => return keyed(s, playlist_page(s, id, lead, pad, trail, w, t)),
         Page::Artist(id) => return keyed(s, artist::page(s, id, lead, pad, w, t)),
-        Page::Settings => super::settings::page(s, w, t),
+        Page::Settings => super::settings::page(s, w, own_frame, t),
     };
     keyed(s, scroller(s, body, lead, pad, trail))
 }

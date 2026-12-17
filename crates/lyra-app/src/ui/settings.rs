@@ -11,7 +11,8 @@ use crate::ui::kit::{self, accent_btn, rise, secondary_btn};
 
 // ── Settings ─────────────────────────────────────────────────────────────────
 
-pub(super) fn page(s: &Lyra, w: f32, t: Theme) -> El {
+/// `own_frame`: Rune drew its own frame for this window (`ui::view`).
+pub(super) fn page(s: &Lyra, w: f32, own_frame: bool, t: Theme) -> El {
     col()
         .key("settings")
         .w_full()
@@ -22,7 +23,7 @@ pub(super) fn page(s: &Lyra, w: f32, t: Theme) -> El {
         .child(rise(quality_card(s, t), 1))
         .child(rise(super::sound::playback_card(s, t), 2))
         .child(rise(appearance_card(s, t), 3))
-        .child(rise(desktop_card(s, t), 4))
+        .child(rise(desktop_card(s, own_frame, t), 4))
         .child(rise(update_card(s, t), 5))
 }
 
@@ -259,7 +260,7 @@ fn appearance_card(s: &Lyra, t: Theme) -> El {
         ))
 }
 
-fn desktop_card(s: &Lyra, t: Theme) -> El {
+fn desktop_card(s: &Lyra, own_frame: bool, t: Theme) -> El {
     let card = kit::surface_card("desktop", t)
         .child(card_head(
             "Desktop & MiniPlayer",
@@ -286,25 +287,23 @@ fn desktop_card(s: &Lyra, t: Theme) -> El {
             t,
             |s| s.toggle_mini_on_top(),
         ));
-    if !s.titlebar_choice {
+    if !s.frame_choice(own_frame) {
         return card;
     }
-    let subtitle = if s.system_titlebar == s.system_titlebar_at_launch {
-        "Show your desktop's titlebar above Lyra instead of the window buttons in Lyra's top bar."
+    let on = s.wants_own_frame();
+    let subtitle = if on == s.frame_launch.own_frame {
+        "Put the window buttons in Lyra's top bar in place of your desktop's titlebar."
     } else {
         "Restart Lyra to apply this change."
     };
     card.child(el().w_full().h(t.hair).fill(t.sep_subtle))
         .child(toggle_row(
-            "system-titlebar-switch",
-            "Use system titlebar",
+            "own-frame-switch",
+            "Draw Lyra's own window frame",
             subtitle,
-            s.system_titlebar,
+            on,
             t,
-            |s| {
-                s.system_titlebar = !s.system_titlebar;
-                s.save_soon();
-            },
+            |s| s.toggle_own_frame(),
         ))
 }
 

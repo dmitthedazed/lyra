@@ -40,6 +40,18 @@ impl Appearance {
     }
 }
 
+/// Who draws the window's frame on Linux, read when the window opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WindowFrame {
+    /// Lyra's own frame on KDE Plasma, the desktop's elsewhere (`app::desktop::own_frame_default`).
+    #[default]
+    Auto,
+    /// Lyra's own frame, with the window buttons in its top bar.
+    Lyra,
+    /// The desktop's titlebar and borders, where the desktop draws them.
+    Desktop,
+}
+
 /// What `rune::prefs` keeps between launches (`~/.config/lyra/prefs.json`).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -83,9 +95,8 @@ pub struct Saved {
     pub notifications: bool,
     /// Check GitHub for a newer Lyra automatically.
     pub check_updates: bool,
-    /// Keep the desktop's own titlebar above the window instead of drawing the window buttons
-    /// in Lyra's top bar (KDE Plasma, Sway, Hyprland, niri, X11). Applies at the next launch.
-    pub system_titlebar: bool,
+    /// Who draws the window frame on desktops that can draw one. Applies at the next launch.
+    pub window_frame: WindowFrame,
 }
 
 impl Default for Saved {
@@ -113,7 +124,7 @@ impl Default for Saved {
             miniplayer_on_top: false,
             notifications: false,
             check_updates: true,
-            system_titlebar: false,
+            window_frame: WindowFrame::Auto,
         }
     }
 }
@@ -156,7 +167,7 @@ impl Lyra {
             miniplayer_on_top: self.mini.on_top,
             notifications: self.notifications,
             check_updates: self.auto_update_check,
-            system_titlebar: self.system_titlebar,
+            window_frame: self.window_frame,
         };
         if saved == self.saved {
             return;
@@ -209,7 +220,7 @@ pub fn saved_from_value(value: &serde_json::Value) -> Saved {
         miniplayer_on_top: json_field(value, "miniplayer_on_top", fallback.miniplayer_on_top),
         notifications: json_field(value, "notifications", fallback.notifications),
         check_updates: json_field(value, "check_updates", fallback.check_updates),
-        system_titlebar: json_field(value, "system_titlebar", fallback.system_titlebar),
+        window_frame: json_field(value, "window_frame", fallback.window_frame),
     }
 }
 
@@ -263,18 +274,20 @@ mod tests {
         assert!(!saved.sidebar_open);
         assert_eq!(saved.quality, QualityPref::High);
         assert_eq!(saved.pinned_playlists, vec!["p1".to_string()]);
-        assert!(!saved.system_titlebar);
+        assert_eq!(saved.window_frame, WindowFrame::Auto);
     }
 
     #[test]
-    fn system_titlebar_round_trips() {
-        let raw = serde_json::json!({ "system_titlebar": true });
-        assert!(saved_from_value(&raw).system_titlebar);
+    fn window_frame_round_trips() {
+        let raw = serde_json::json!({ "window_frame": "Desktop" });
+        assert_eq!(saved_from_value(&raw).window_frame, WindowFrame::Desktop);
+        let raw = serde_json::json!({ "window_frame": "sideways" });
+        assert_eq!(saved_from_value(&raw).window_frame, WindowFrame::Auto);
         let json = serde_json::to_value(Saved {
-            system_titlebar: true,
+            window_frame: WindowFrame::Lyra,
             ..Saved::default()
         })
         .unwrap();
-        assert!(saved_from_value(&json).system_titlebar);
+        assert_eq!(saved_from_value(&json).window_frame, WindowFrame::Lyra);
     }
 }

@@ -5,7 +5,7 @@ use std::time::Duration;
 use lyra_core::Track;
 use rune::{AppHandle, Tx, WindowHandle};
 
-use super::{Lyra, Panel};
+use super::{Lyra, Panel, WindowFrame};
 use crate::notify::{format_window_title, notice_for, should_notify, window_title_matches};
 use crate::tray::TrayController;
 use crate::ui::mini::MiniStyle;
@@ -237,6 +237,55 @@ impl Lyra {
 
 // ── Window frame ────────────────────────────────────────────────────────────
 
+/// How Lyra asks for its window frame when the window opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrameLaunch {
+    /// The session runs KDE Plasma, where Lyra draws Breeze's window buttons in its own frame.
+    pub kde: bool,
+    /// What Lyra asks Rune for (`Titlebar::own_frame`), from Settings and the desktop.
+    pub own_frame: bool,
+    /// `RUNE_LINUX_FRAME`, which decides the frame whatever Lyra asks.
+    pub forced: Option<bool>,
+}
+
+impl FrameLaunch {
+    /// This session's choice for `pref`.
+    pub fn detect(pref: WindowFrame) -> Self {
+        let kde = is_kde(std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref());
+        Self {
+            kde,
+            own_frame: wants_own_frame(pref, kde),
+            forced: forced_frame(std::env::var("RUNE_LINUX_FRAME").ok().as_deref()),
+        }
+    }
+
+    /// Whether Lyra hides Rune's caption buttons for its own Breeze ones when the window opens:
+    /// on KDE Plasma, when Rune is expected to draw the frame. The view then follows what Rune
+    /// actually chose (`ui::view`).
+    pub fn breeze(&self) -> bool {
+        self.kde && self.forced.unwrap_or(self.own_frame)
+    }
+}
+
+impl Lyra {
+    /// Whether Settings asks for Lyra's own window frame on this desktop.
+    pub fn wants_own_frame(&self) -> bool {
+        wants_own_frame(self.window_frame, self.frame_launch.kde)
+    }
+
+    /// Flips the window frame setting, for the next launch.
+    pub fn toggle_own_frame(&mut self) {
+        self.window_frame = frame_pref(!self.wants_own_frame(), self.frame_launch.kde);
+        self.save_soon();
+    }
+
+    /// Whether the window frame setting can change anything here, given whether Rune drew its
+    /// own frame for this window.
+    pub fn frame_choice(&self, drawn: bool) -> bool {
+        frame_choice(drawn, self.frame_launch.own_frame, self.frame_launch.forced)
+    }
+}
+
 /// `RUNE_LINUX_FRAME` as Rune reads it: `0` keeps the desktop's titlebar, `1` draws Rune's frame,
 /// anything else leaves the choice to the app.
 fn forced_frame(value: Option<&str>) -> Option<bool> {
@@ -247,72 +296,97 @@ fn forced_frame(value: Option<&str>) -> Option<bool> {
     }
 }
 
-fn has_desktop(desktop: Option<&str>, name: &str) -> bool {
+fn is_kde(desktop: Option<&str>) -> bool {
     desktop.is_some_and(|d| {
         d.split(':')
-            .any(|entry| entry.trim().eq_ignore_ascii_case(name))
+            .any(|entry| entry.trim().eq_ignore_ascii_case("kde"))
     })
 }
 
-fn env_frame() -> Option<String> {
-    std::env::var("RUNE_LINUX_FRAME").ok()
+/// Whether Lyra draws its own frame by default: only on KDE Plasma, where KWin's titlebar would
+/// sit above Lyra's top bar. Tiling compositors (Sway, Hyprland, niri) and X11 window managers
+/// keep the frame they draw, or none. GNOME draws none, and Rune draws a frame there whatever
+/// Lyra asks.
+fn own_frame_default(kde: bool) -> bool {
+    kde
 }
 
-fn env_desktop() -> Option<String> {
-    std::env::var("XDG_CURRENT_DESKTOP").ok()
+/// What Lyra asks Rune for with `pref` on this desktop.
+pub fn wants_own_frame(pref: WindowFrame, kde: bool) -> bool {
+    match pref {
+        WindowFrame::Auto => own_frame_default(kde),
+        WindowFrame::Lyra => true,
+        WindowFrame::Desktop => false,
+    }
 }
 
-/// Whether the system titlebar setting can do anything in this session: the desktop draws
-/// titlebars itself (X11, or a Wayland compositor with server-side decorations such as KDE
-/// Plasma) and `RUNE_LINUX_FRAME` does not already decide the frame. GNOME on Wayland draws
-/// none, so Lyra always draws its own window buttons there.
-pub fn titlebar_choice_available() -> bool {
-    titlebar_choice_for(
-        env_frame().as_deref(),
-        std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty()),
-        env_desktop().as_deref(),
-    )
+/// The setting that keeps `own` on this desktop: `Auto` when it is the desktop's default, so a
+/// prefs file taken to another desktop follows that desktop.
+pub fn frame_pref(own: bool, kde: bool) -> WindowFrame {
+    match own {
+        _ if own == own_frame_default(kde) => WindowFrame::Auto,
+        true => WindowFrame::Lyra,
+        false => WindowFrame::Desktop,
+    }
 }
 
-fn titlebar_choice_for(forced: Option<&str>, wayland: bool, desktop: Option<&str>) -> bool {
-    forced_frame(forced).is_none() && !(wayland && has_desktop(desktop, "gnome"))
-}
-
-/// Whether Lyra draws KDE Breeze window buttons in its top bar in place of Rune's round ones:
-/// on KDE Plasma, when Lyra draws its own frame (Settings, or `RUNE_LINUX_FRAME=1`).
-pub fn breeze_caption(system_titlebar: bool) -> bool {
-    breeze_caption_for(
-        env_frame().as_deref(),
-        env_desktop().as_deref(),
-        system_titlebar,
-    )
-}
-
-fn breeze_caption_for(forced: Option<&str>, desktop: Option<&str>, system_titlebar: bool) -> bool {
-    has_desktop(desktop, "kde") && forced_frame(forced).unwrap_or(!system_titlebar)
+/// Whether the window frame setting can change anything, from what Rune chose for this window:
+/// `drawn` when Rune drew its own frame (`ChromeInsets::height` is non-zero), `asked` when Lyra
+/// asked for it. A desktop's frame can always give way to Lyra's. Lyra's frame can give way only
+/// when Lyra asked for it, since Rune also draws one where the compositor has no titlebar to
+/// offer (GNOME, Pantheon, Phosh). `RUNE_LINUX_FRAME` overrides the setting.
+pub fn frame_choice(drawn: bool, asked: bool, forced: Option<bool>) -> bool {
+    cfg!(target_os = "linux") && forced.is_none() && (!drawn || asked)
 }
 
 #[cfg(test)]
 mod frame_tests {
-    use super::{breeze_caption_for, titlebar_choice_for};
+    use super::*;
 
     #[test]
-    fn titlebar_choice_follows_the_desktop() {
-        assert!(titlebar_choice_for(None, true, Some("KDE")));
-        assert!(titlebar_choice_for(None, false, Some("ubuntu:GNOME")));
-        assert!(!titlebar_choice_for(None, true, Some("ubuntu:GNOME")));
-        assert!(!titlebar_choice_for(Some("0"), true, Some("KDE")));
-        assert!(!titlebar_choice_for(Some("1"), false, None));
-        assert!(titlebar_choice_for(Some("yes"), true, None));
+    fn own_frame_defaults_on_only_on_kde() {
+        assert!(wants_own_frame(WindowFrame::Auto, true));
+        assert!(!wants_own_frame(WindowFrame::Auto, false));
+        assert!(wants_own_frame(WindowFrame::Lyra, false));
+        assert!(!wants_own_frame(WindowFrame::Desktop, true));
+        assert!(is_kde(Some("KDE")));
+        assert!(!is_kde(Some("ubuntu:GNOME")));
+        assert!(!is_kde(Some("Hyprland")));
+        assert!(!is_kde(None));
+    }
+
+    #[test]
+    fn frame_pref_keeps_the_desktop_default_as_auto() {
+        assert_eq!(frame_pref(true, true), WindowFrame::Auto);
+        assert_eq!(frame_pref(false, true), WindowFrame::Desktop);
+        assert_eq!(frame_pref(false, false), WindowFrame::Auto);
+        assert_eq!(frame_pref(true, false), WindowFrame::Lyra);
+    }
+
+    #[test]
+    fn frame_choice_follows_runes_decision() {
+        // Hyprland, Sway, niri, X11: the desktop's frame, which Lyra's can replace.
+        assert!(frame_choice(false, false, None));
+        // KDE Plasma by default, or any desktop opted in.
+        assert!(frame_choice(true, true, None));
+        // GNOME, Pantheon, Phosh: Rune draws a frame Lyra did not ask for.
+        assert!(!frame_choice(true, false, None));
+        // `RUNE_LINUX_FRAME` decides.
+        assert!(!frame_choice(false, false, Some(false)));
+        assert!(!frame_choice(true, true, Some(true)));
     }
 
     #[test]
     fn breeze_buttons_only_on_kde_with_lyras_frame() {
-        assert!(breeze_caption_for(None, Some("KDE"), false));
-        assert!(!breeze_caption_for(None, Some("KDE"), true));
-        assert!(breeze_caption_for(Some("1"), Some("KDE"), true));
-        assert!(!breeze_caption_for(Some("0"), Some("KDE"), false));
-        assert!(!breeze_caption_for(None, Some("ubuntu:GNOME"), false));
-        assert!(!breeze_caption_for(None, None, false));
+        let launch = |kde, own_frame, forced| FrameLaunch {
+            kde,
+            own_frame,
+            forced,
+        };
+        assert!(launch(true, true, None).breeze());
+        assert!(!launch(true, false, None).breeze());
+        assert!(launch(true, false, Some(true)).breeze());
+        assert!(!launch(true, true, Some(false)).breeze());
+        assert!(!launch(false, true, None).breeze());
     }
 }

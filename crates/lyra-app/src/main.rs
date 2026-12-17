@@ -77,18 +77,19 @@ fn main() {
         on_key: Some(keys::on_key),
         ..AppSpec::without_init("Lyra", initial_size, ui::view)
     };
-    // `own_frame` draws Rune's frame (caption buttons in the top bar, from the desktop's button
-    // layout) on X11 and on Wayland compositors that would otherwise add their own titlebar
-    // above the app (KDE, Sway, Hyprland, niri), as GNOME Wayland already gets. Settings can
-    // keep the desktop's titlebar instead. The frame is fixed when the window is created, and
-    // `RUNE_LINUX_FRAME` overrides both.
-    // On KDE Plasma, Lyra draws Breeze's window buttons itself (`ui::caption`).
+    // `own_frame` asks Rune to draw its own frame (caption buttons in the top bar, from the
+    // desktop's button layout) on X11 and on Wayland compositors that draw a titlebar
+    // themselves. Lyra asks for it by default only on KDE Plasma, where KWin's titlebar would sit
+    // above Lyra's top bar; Settings can change that on any desktop. GNOME Wayland gets Rune's
+    // frame either way. The frame is fixed when the window is created, and `RUNE_LINUX_FRAME`
+    // overrides it. On KDE Plasma, Lyra draws Breeze's window buttons itself (`ui::caption`).
+    let frame = app::FrameLaunch::detect(saved.window_frame);
     let titlebar = if launch_mini {
         Titlebar::new(28.0).controls(false)
     } else {
-        Titlebar::new(ui::TOP).controls(!app::breeze_caption(saved.system_titlebar))
+        Titlebar::new(ui::TOP).controls(!frame.breeze())
     }
-    .own_frame(!saved.system_titlebar);
+    .own_frame(frame.own_frame);
     let mut app = App::new(spec)
         .titlebar(titlebar)
         .color_scheme(saved.appearance.to_color_scheme())
