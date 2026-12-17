@@ -16,6 +16,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Shuffle now picks a random first song and stays on when you select a song. Play on an album or playlist restores the listed order.
 - The GNOME dock can match Lyra to its name and icon even when the desktop session cannot find the launcher on its PATH.
 - The computer no longer suspends on its own while a song is playing. The screen still turns off and locks as usual, and choosing Suspend or closing the lid still works. This covers GNOME, KDE Plasma, Xfce and systemd's idle action.
+- Library songs whose album was re-released by its label play again. Lyra used the song's original catalog id, which Apple removes, instead of the id of the current release.
 
 ## [0.3.0] - 2026-12-16
 
