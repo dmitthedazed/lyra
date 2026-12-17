@@ -774,3 +774,147 @@ fn sidebar(
         t,
     )
 }
+
+#[cfg(test)]
+mod frame_tests {
+    use rune::{ChromeInsets, Env, Runtime, WindowActions, WindowManagerState};
+
+    use super::{INSET, TOP};
+    use crate::app::{Lyra, Page, Panel, Saved};
+    use crate::backend::Backend;
+
+    const W: f32 = 1280.0;
+
+    fn lyra(kde: bool, panel: Panel) -> Lyra {
+        let mut s = Lyra::new(Backend::mock(), Saved::default());
+        s.sync = true;
+        s.boot();
+        s.frame_launch.kde = kde;
+        s.frame_launch.forced = None;
+        s.panel = panel;
+        s
+    }
+
+    /// A window Rune framed itself, its buttons taking `trailing` points of the top bar.
+    fn framed(s: Lyra, trailing: Option<f32>, actions: WindowActions) -> Runtime<Lyra> {
+        let mut rt = Runtime::new(s, super::view, (W, 800.0), Env::default());
+        if let Some(trailing) = trailing {
+            let mut insets = ChromeInsets::default();
+            insets.trailing = trailing;
+            insets.height = TOP;
+            rt.set_chrome_insets(insets);
+        }
+        rt.set_window_manager_state(WindowManagerState::default().with_actions(actions));
+        rt.frame(0.0);
+        rt.frame(0.016);
+        rt
+    }
+
+    fn rect(rt: &Runtime<Lyra>, key: &str) -> Option<[f32; 4]> {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+            .map(|e| e.rect)
+    }
+
+    fn labels(rt: &Runtime<Lyra>) -> Vec<String> {
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.path.contains("/breeze-caption/") && e.role == "button")
+            .filter_map(|e| e.label)
+            .collect()
+    }
+
+    fn clear_of(a: [f32; 4], b: [f32; 4]) -> bool {
+        a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1]
+    }
+
+    #[test]
+    fn kde_draws_breeze_buttons_in_a_window_controls_group() {
+        let rt = framed(lyra(true, Panel::None), Some(0.0), WindowActions::default());
+        let group = rt.find_by_role("group", "Window controls").expect("group");
+        assert_eq!(group.key.as_deref(), Some("breeze-caption"));
+        assert_eq!(labels(&rt), ["Minimize", "Maximize", "Close"]);
+    }
+
+    #[test]
+    fn breeze_buttons_follow_the_window_managers_actions() {
+        let actions = WindowActions::default()
+            .with_minimize(Some(false))
+            .with_maximize(Some(false));
+        let rt = framed(lyra(true, Panel::None), Some(0.0), actions);
+        assert_eq!(labels(&rt), ["Close"]);
+    }
+
+    #[test]
+    fn no_breeze_buttons_with_the_desktops_frame() {
+        // KDE with "Draw Lyra's own window frame" off, Hyprland, Sway, niri, X11: no titlebar of
+        // Rune's, so nothing of Lyra's own in the corner.
+        for kde in [true, false] {
+            let rt = framed(lyra(kde, Panel::Queue), None, WindowActions::default());
+            assert!(rect(&rt, "breeze-caption").is_none());
+            assert!(rect(&rt, "caption-backdrop").is_none());
+        }
+    }
+
+    #[test]
+    fn inspector_stays_full_height_clear_of_breeze_buttons() {
+        let rt = framed(
+            lyra(true, Panel::Queue),
+            Some(0.0),
+            WindowActions::default(),
+        );
+        let panel = rect(&rt, "inspector-Playing next").expect("inspector");
+        assert_eq!(panel[1], INSET);
+        let caption = rect(&rt, "breeze-caption").expect("buttons");
+        let close = rect(&rt, "close-drawer").expect("close");
+        assert!(clear_of(caption, close), "{caption:?} vs {close:?}");
+        // Over the panel's glass, the buttons need no capsule of their own.
+        assert!(rect(&rt, "caption-backdrop").is_none());
+    }
+
+    #[test]
+    fn inspector_header_clears_gnomes_close_button() {
+        let room = 41.0;
+        let rt = framed(
+            lyra(false, Panel::Lyrics),
+            Some(room),
+            WindowActions::default(),
+        );
+        let panel = rect(&rt, "inspector-Lyrics").expect("inspector");
+        assert_eq!(panel[1], INSET);
+        let close = rect(&rt, "close-drawer").expect("close");
+        assert!(close[0] + close[2] <= W - room, "{close:?}");
+        assert!(rect(&rt, "breeze-caption").is_none());
+    }
+
+    #[test]
+    fn rune_buttons_get_the_scroll_capsule_over_the_page() {
+        let room = 41.0;
+        let rt = framed(
+            lyra(false, Panel::None),
+            Some(room),
+            WindowActions::default(),
+        );
+        let glass = rect(&rt, "caption-backdrop").expect("capsule");
+        assert_eq!(glass[0] + glass[2], W - 7.0);
+        assert_eq!(glass[2], room - 7.0);
+        assert_eq!(glass[1] + glass[3] / 2.0, TOP / 2.0);
+    }
+
+    #[test]
+    fn settings_offers_the_frame_choice_only_where_it_does_something() {
+        let settings = |kde, asked, trailing| {
+            let mut s = lyra(kde, Panel::None);
+            s.frame_launch.own_frame = asked;
+            s.go(Page::Settings);
+            let rt = framed(s, trailing, WindowActions::default());
+            rect(&rt, "own-frame-switch").is_some()
+        };
+        // Lyra's frame on KDE, and the desktop's frame anywhere.
+        assert!(settings(true, true, Some(0.0)));
+        assert!(settings(false, false, None));
+        // GNOME: Rune draws a frame Lyra did not ask for, with nothing to go back to.
+        assert!(!settings(false, false, Some(41.0)));
+    }
+}
