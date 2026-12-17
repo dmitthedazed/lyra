@@ -10,6 +10,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 - On KDE Plasma, Sway, Hyprland, niri and X11, the minimize, maximize and close buttons sit in Lyra's top bar, as they already do on GNOME, instead of a separate system titlebar above the window. On KDE Plasma they are drawn like Breeze's window buttons, and a glass capsule fades in behind them as a page scrolls under the top bar; elsewhere they follow the desktop's button layout. The lyrics and queue panel now starts below the top bar so the buttons never cover its header. To keep the system titlebar, turn on Settings › Desktop & MiniPlayer › Use system titlebar and restart Lyra.
 
+### Fixed
+- Shuffle now picks a random first song and stays on when you select a song. Play on an album or playlist restores the listed order.
+- The GNOME dock can match Lyra to its name and icon even when the desktop session cannot find the launcher on its PATH.
+- The computer no longer suspends on its own while a song is playing. The screen still turns off and locks as usual, and choosing Suspend or closing the lid still works. This covers GNOME, KDE Plasma, Xfce and systemd's idle action.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

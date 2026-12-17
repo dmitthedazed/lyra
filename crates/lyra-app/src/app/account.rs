@@ -804,6 +804,7 @@ mod tests {
     use super::*;
     use crate::app::{Lyra, Saved};
     use crate::backend::Backend;
+    use crate::queue::Start;
 
     #[test]
     fn demo_session_is_local_to_the_window() {
@@ -1264,7 +1265,7 @@ mod tests {
         assert!(!app.lossless_active());
 
         app.pref = QualityPref::HiResLossless;
-        app.play_tracks(vec![long_track("a"), long_track("b")], 0, false);
+        app.play_tracks(vec![long_track("a"), long_track("b")], Start::Track(0));
         assert_eq!(app.quality.as_ref().unwrap().codec, "aac");
         assert_eq!(fake.plays.lock().unwrap().len(), 1);
 
@@ -1307,7 +1308,7 @@ mod tests {
     fn lossless_reopen_is_tried_once_per_track_even_if_the_engine_stays_aac() {
         let (mut app, fake) = with_drm(restoring_fake());
         app.pref = QualityPref::Lossless;
-        app.play_tracks(vec![long_track("a")], 0, false);
+        app.play_tracks(vec![long_track("a")], Start::Track(0));
 
         set_drm(&fake, drm_state(true, "FairPlay ready (ALAC Lossless)"));
         app.clock = 10.0;
@@ -1328,7 +1329,7 @@ mod tests {
     fn aac_preference_and_paused_or_ending_tracks_are_not_reopened() {
         let (mut app, fake) = with_drm(restoring_fake());
         app.pref = QualityPref::High;
-        app.play_tracks(vec![long_track("a")], 0, false);
+        app.play_tracks(vec![long_track("a")], Start::Track(0));
         set_drm(&fake, drm_state(true, "ready"));
         app.clock = 5.0;
         app.poll_drm_restore();
@@ -1336,7 +1337,7 @@ mod tests {
 
         let (mut app, fake) = with_drm(restoring_fake());
         app.pref = QualityPref::Lossless;
-        app.play_tracks(vec![long_track("a")], 0, false);
+        app.play_tracks(vec![long_track("a")], Start::Track(0));
         app.toggle_play();
         assert_eq!(app.status.state, PlayerState::Paused);
         set_drm(&fake, drm_state(true, "ready"));
@@ -1350,7 +1351,7 @@ mod tests {
 
         let (mut app, fake) = with_drm(restoring_fake());
         app.pref = QualityPref::Lossless;
-        app.play_tracks(vec![long_track("a")], 0, false);
+        app.play_tracks(vec![long_track("a")], Start::Track(0));
         set_drm(&fake, drm_state(true, "ready"));
         app.clock = 238.0;
         app.poll_drm_restore();
@@ -1396,14 +1397,14 @@ mod tests {
         app.pref = QualityPref::HiResLossless;
         set_drm(&fake, drm_state(true, "ready"));
         app.refresh_lossless();
-        app.play_tracks(vec![long_track("aac-only")], 0, false);
+        app.play_tracks(vec![long_track("aac-only")], Start::Track(0));
         assert_eq!(fake.plays.lock().unwrap().len(), 1);
     }
 
     #[test]
     fn account_reload_refetches_the_playing_tracks_lyrics() {
         let (mut app, _) = with_drm(restoring_fake());
-        app.play_tracks(vec![long_track("a")], 0, false);
+        app.play_tracks(vec![long_track("a")], Start::Track(0));
         assert!(app.current_lyrics().is_some());
         app.reload_for_account();
         assert!(app.current_lyrics().is_some());
